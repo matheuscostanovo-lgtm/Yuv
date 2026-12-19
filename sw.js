@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "i420-720x1280-v2";
+const CACHE = "i420-720x1280-v3";
 const ASSETS = [
   "./",
   "./index.html",
@@ -28,6 +28,20 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   const req = event.request;
   if (req.method !== "GET") return;
+  // Navegação/HTML: rede primeiro (evita ficar preso numa versão antiga em cache),
+  // com fallback pro cache quando estiver offline.
+  if (req.mode === "navigate" || req.destination === "document") {
+    event.respondWith(
+      fetch(req).then(response => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then(cache => cache.put("./index.html", copy));
+        }
+        return response;
+      }).catch(() => caches.match("./index.html"))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then(cached => {
       if (cached) return cached;

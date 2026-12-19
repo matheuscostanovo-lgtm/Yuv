@@ -76,7 +76,7 @@
   <header>
     <div>
       <h1>Conversor I420 — 720×1280</h1>
-      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado.</p>
+      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado. · <strong>versão 3</strong></p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
   </header>
@@ -428,8 +428,16 @@ draw();
 </script>
 <script>
 if ("serviceWorker" in navigator) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    navigator.serviceWorker.register("./sw.js")
+      .then(reg => reg.update())
+      .catch(() => {});
   });
 }
 </script>

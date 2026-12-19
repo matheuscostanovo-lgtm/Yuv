@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0e0f12">
 <meta name="description" content="Gera sequência YUV I420 (yuv420p) 720x1280 com vivacidade a partir de uma selfie, direto no navegador.">
-<title>Gerador I420 — 720×1280 com vivacidade · v7.3</title>
+<title>Gerador I420 — 720×1280 com vivacidade · v7.4</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <style>
@@ -72,7 +72,7 @@
   .kv span:first-child{color:var(--muted)}
   #status{margin-top:12px;font-size:.9rem;min-height:1.2em}
   #status.ok{color:var(--ok)} #status.err{color:var(--err)}
-  #thumbY{width:110px;aspect-ratio:9/16;border-radius:6px;border:1px solid var(--border);background:#000;display:none;image-rendering:auto}
+  #thumbY{width:110px;aspect-ratio:9/16;border-radius:6px;border:1px solid var(--border);background:#000;display:none}
   .hint{color:var(--muted);font-size:.82rem;line-height:1.45}
   #themeBtn{padding:8px 12px}
   .bar{height:6px;background:var(--panel2);border-radius:6px;overflow:hidden;margin-top:12px;display:none}
@@ -86,7 +86,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.3</span></h1>
+      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.4</span></h1>
       <p class="sub">Selfie → sequência <span class="mono">.yuv</span> I420 com vivacidade · tudo no navegador</p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
@@ -141,12 +141,13 @@
       <div class="kv"><span>Por quadro</span><span class="mono">1.382.400 bytes</span></div>
       <div class="kv"><span>Quadros</span><span class="mono" id="kvFrames">1</span></div>
       <div class="kv"><span>Tamanho previsto</span><span class="mono" id="kvSize">1.382.400 bytes</span></div>
+      <div class="kv"><span>Bytes gerados</span><span class="mono" id="kvReal">—</span></div>
       <div class="kv"><span>Primeiros 16 bytes</span><span class="mono" id="hex">—</span></div>
       <div class="kv"><span>SHA-256</span><span class="mono" id="sha">—</span></div>
 
       <label>Conferência: 1º quadro decodificado do arquivo</label>
       <canvas id="thumbY" width="180" height="320"></canvas>
-      <p class="hint">Se esta miniatura sair limpa, o arquivo está certo. Validar no PC:<br><span class="mono">ffplay -f rawvideo -pixel_format yuv420p -video_size 720x1280 -framerate 25 selfie.yuv</span></p>
+      <p class="hint">Se esta miniatura sair limpa, o arquivo está certo. Validar no PC:<br><span class="mono">ffplay -f rawvideo -pixel_format yuv420p -video_size 720x1280 -framerate 15 selfie.yuv</span></p>
     </section>
   </div>
 
@@ -156,14 +157,14 @@
 
     <div class="cols" style="margin-top:8px">
       <div>
-        <label for="frames">Quadros: <span id="framesVal">60</span> <span class="mini" id="framesSec"></span></label>
-        <input id="frames" type="range" min="1" max="180" step="1" value="60">
+        <label for="frames">Quadros: <span id="framesVal">30</span> <span class="mini" id="framesSec"></span></label>
+        <input id="frames" type="range" min="1" max="120" step="1" value="30">
       </div>
       <div>
         <label for="fps">FPS no cabeçalho y4m</label>
         <select id="fps">
-          <option value="15">15</option>
-          <option value="25" selected>25</option>
+          <option value="15" selected>15</option>
+          <option value="25">25</option>
           <option value="30">30</option>
         </select>
       </div>
@@ -171,8 +172,8 @@
 
     <div class="cols">
       <div>
-        <label for="blinkInt">Intervalo entre piscadas: <span id="blinkIntVal">3.5</span> s</label>
-        <input id="blinkInt" type="range" min="1.5" max="9" step="0.1" value="3.5">
+        <label for="blinkInt">Intervalo entre piscadas: <span id="blinkIntVal">2.5</span> s</label>
+        <input id="blinkInt" type="range" min="1.5" max="9" step="0.1" value="2.5">
       </div>
       <div>
         <label for="blinkMs">Duração da piscada: <span id="blinkMsVal">140</span> ms</label>
@@ -226,7 +227,6 @@ const UV_W = W / 2, UV_H = H / 2;
 const UV_SIZE = UV_W * UV_H;
 const TOTAL = Y_SIZE + UV_SIZE * 2;
 
-// base é 8px maior que o quadro, para o balanço não revelar borda
 const BOFF = 4, BW = W + BOFF * 2, BH = H + BOFF * 2;
 
 const $ = id => document.getElementById(id);
@@ -234,10 +234,9 @@ const canvas = $("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: 
 const drop = $("drop"), fileInput = $("file"), zoomInput = $("zoom"), zoomVal = $("zoomVal");
 const rangeSel = $("range"), flipV = $("flipV"), flipH = $("flipH"), useY4M = $("useY4M");
 const detectBtn = $("detect"), convertBtn = $("convert"), downloadBtn = $("download"), cancelBtn = $("cancel");
-const openBlob = { style: {} };
 const statusEl = $("status"), hexEl = $("hex"), shaEl = $("sha"), thumbY = $("thumbY");
 const bar = $("bar"), barFill = bar.querySelector("i");
-const kvFrames = $("kvFrames"), kvSize = $("kvSize");
+const kvFrames = $("kvFrames"), kvSize = $("kvSize"), kvReal = $("kvReal");
 const livenessEl = $("liveness"), framesEl = $("frames"), framesVal = $("framesVal"), framesSec = $("framesSec");
 const fpsEl = $("fps"), blinkInt = $("blinkInt"), blinkMs = $("blinkMs"), dblEl = $("dbl");
 const gazeEl = $("gaze"), breathEl = $("breath"), mouthEl = $("mouth"), grainEl = $("grain");
@@ -385,7 +384,7 @@ function markDirty() {
   resultBlob = null;
   resultBytes = null;
   downloadBtn.disabled = true;
-  hexEl.textContent = "—"; shaEl.textContent = "—";
+  hexEl.textContent = "—"; shaEl.textContent = "—"; kvReal.textContent = "—";
   thumbY.style.display = "none";
   if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
   updateSizes();
@@ -400,7 +399,7 @@ function buildPlan(n, fps) {
   const dbl = +dblEl.value / 100;
 
   const events = [];
-  let t = 0.3 + Math.random() * gap;
+  let t = 0.2 + Math.random() * gap;
   while (t < n / fps + 1) {
     events.push(t);
     if (Math.random() < dbl) events.push(t + 0.24);
@@ -753,7 +752,6 @@ async function sha256Hex(bytes) {
   return "indisponível";
 }
 
-/* decodifica o 1º quadro do próprio arquivo, para conferência */
 function drawThumbRGB(bytes) {
   const tw = thumbY.width, th = thumbY.height;
   const tctx = thumbY.getContext("2d");
@@ -794,37 +792,25 @@ convertBtn.addEventListener("click", async () => {
   convertBtn.disabled = true; downloadBtn.disabled = true; cancelBtn.disabled = false;
   bar.style.display = "block"; barFill.style.width = "0%";
   setStatus("Gerando…", "");
+  kvReal.textContent = "—";
 
-  let writable = null, savedName = null, firstFrame = null;
   const parts = [];
   const y4m = useY4M.checked;
-  const name = "selfie_720x1280_i420_" + n + "f" + (y4m ? ".y4m" : ".yuv");
 
   try {
-    if (window.showSaveFilePicker && n * TOTAL > 40e6) {
-      try {
-        const h = await window.showSaveFilePicker({ suggestedName: name });
-        writable = await h.createWritable();
-        savedName = h.name;
-      } catch (e) {
-        writable = null; savedName = null;
-        if (e && e.name !== "AbortError") setStatus("Seletor indisponível, gerando em memória…", "");
-      }
-    }
-
     buildGrain();
     if (!buildBase()) throw new Error("Base não construída.");
     if (animOn) plan = buildPlan(n, +fpsEl.value);
 
     if (y4m) {
-      const hdr = new TextEncoder().encode("YUV4MPEG2 W" + W + " H" + H + " F" + fpsEl.value + ":1 Ip A1:1 C420jpeg\n");
-      if (writable) await writable.write(hdr); else parts.push(hdr);
+      parts.push(new TextEncoder().encode("YUV4MPEG2 W" + W + " H" + H + " F" + fpsEl.value + ":1 Ip A1:1 C420jpeg\n"));
     }
 
     for (let i = 0; i < n; i++) {
       if (cancelFlag) throw new Error("Cancelado.");
-      if (animOn) renderAt(i / +fpsEl.value);
-      else {
+      if (animOn) {
+        renderAt(i / +fpsEl.value);
+      } else {
         ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
         ctx.drawImage(baseCanvas, -BOFF, -BOFF);
       }
@@ -836,26 +822,27 @@ convertBtn.addEventListener("click", async () => {
       });
       if (bytes.byteLength !== TOTAL) throw new Error("Quadro com tamanho inválido.");
 
-      if (i === 0) { firstFrame = bytes; drawThumbRGB(bytes); }
-
-      if (y4m) {
-        const tok = new TextEncoder().encode("FRAME\n");
-        if (writable) await writable.write(tok); else parts.push(tok);
-      }
-      if (writable) await writable.write(bytes); else parts.push(bytes);
+      if (i === 0) drawThumbRGB(bytes);
+      if (y4m) parts.push(new TextEncoder().encode("FRAME\n"));
+      parts.push(bytes);
 
       barFill.style.width = (((i + 1) / n) * 100).toFixed(1) + "%";
       if (i % 2 === 0) await tick();
     }
 
-    if (writable) { await writable.close(); writable = null; }
     resultBlob = new Blob(parts, { type: "application/octet-stream" });
+
+    const expected = n * TOTAL + (y4m ? n * 6 + 60 : 0);
+    if (resultBlob.size < n * TOTAL) {
+      throw new Error("Arquivo incompleto: " + resultBlob.size + " bytes (esperado ao menos " + (n * TOTAL) + ").");
+    }
 
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = URL.createObjectURL(resultBlob);
     resultBytes = new Uint8Array(1);
     downloadBtn.disabled = false;
 
+    kvReal.textContent = resultBlob.size.toLocaleString("pt-BR") + " bytes";
     hexEl.textContent = "—";
     if (resultBlob.size <= 40e6) {
       const head = new Uint8Array(await resultBlob.slice(0, 16).arrayBuffer());
@@ -866,10 +853,10 @@ convertBtn.addEventListener("click", async () => {
     }
 
     setStatus("Pronto: " + n + " quadro(s), " + resultBlob.size.toLocaleString("pt-BR") +
-      " bytes" + (savedName ? " (gravado como " + savedName + ")" : "") +
-      (animOn ? " · animação ligada" : " · quadro único"), "ok");
+      " bytes" + (animOn ? " · animação ligada" : " · quadro único"), "ok");
   } catch (e) {
-    if (writable) { try { await writable.close(); } catch (_) {} }
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+    resultBlob = null;
     setStatus(e.message || "Erro na geração.", "err");
   } finally {
     busy = false;
@@ -882,7 +869,7 @@ convertBtn.addEventListener("click", async () => {
 cancelBtn.addEventListener("click", () => { cancelFlag = true; });
 
 downloadBtn.addEventListener("click", () => {
-  if (!resultBytes || !blobUrl) return;
+  if (!resultBlob || !blobUrl) return;
   const a = document.createElement("a");
   a.href = blobUrl;
   a.download = "selfie_720x1280_i420.yuv";

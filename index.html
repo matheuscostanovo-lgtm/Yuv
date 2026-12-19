@@ -52,6 +52,8 @@
     background:var(--panel2);color:var(--text);padding:10px 14px;
   }
   select{width:100%}
+  .check{display:flex;align-items:center;gap:9px;color:var(--text);font-size:.92rem;margin:12px 0 0;cursor:pointer}
+  .check input{width:18px;height:18px;accent-color:var(--accent)}
   button,.btn{cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
   button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;width:100%}
   button.primary:hover{background:var(--accent2)}
@@ -103,6 +105,8 @@
         <option value="limited" selected>BT.601 limitada (16–235)</option>
         <option value="full">Faixa completa (0–255)</option>
       </select>
+      <label class="check"><input id="flipV" type="checkbox" checked> Virar de ponta cabeça na exportação (corrigir app que mostra invertido)</label>
+      <label class="check"><input id="flipH" type="checkbox"> Espelhar horizontalmente (efeito espelho de selfie)</label>
 
       <div style="margin-top:16px">
         <button id="convert" class="primary" type="button" disabled>Gerar .yuv I420</button>
@@ -141,7 +145,8 @@ const TOTAL = Y_SIZE + UV_SIZE * 2; // 1382400
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
 const drop = $("drop"), fileInput = $("file"), zoomInput = $("zoom"), zoomVal = $("zoomVal");
-const rangeSel = $("range"), convertBtn = $("convert"), downloadBtn = $("download");
+const rangeSel = $("range"), flipV = $("flipV"), flipH = $("flipH");
+const convertBtn = $("convert"), downloadBtn = $("download");
 const openBlob = $("openBlob"), statusEl = $("status"), hexEl = $("hex"), shaEl = $("sha");
 const thumbY = $("thumbY");
 
@@ -292,11 +297,16 @@ canvas.addEventListener("wheel", e => {
   setZoom(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
 }, { passive: false });
 rangeSel.addEventListener("change", markDirty);
+flipV.addEventListener("change", markDirty);
+flipH.addEventListener("change", markDirty);
 
 /* ---------- conversão I420 ---------- */
 function clamp255(v) { return v < 0 ? 0 : v > 255 ? 255 : Math.round(v); }
 
-function convertI420(imageData, fullRange) {
+function convertI420(imageData, opts) {
+  const fullRange = !!(opts && opts.fullRange);
+  const flipVertical = !!(opts && opts.flipV);
+  const flipHorizontal = !!(opts && opts.flipH);
   const src = imageData.data;
   const out = new Uint8Array(TOTAL);
   const yPlane = out.subarray(0, Y_SIZE);
@@ -307,8 +317,13 @@ function convertI420(imageData, fullRange) {
   const uFull = new Float32Array(Y_SIZE);
   const vFull = new Float32Array(Y_SIZE);
 
-  for (let i = 0, p = 0; i < Y_SIZE; i++, p += 4) {
-    const r = src[p], g = src[p + 1], b = src[p + 2];
+  for (let row = 0; row < H; row++) {
+    const srcRow = flipVertical ? (H - 1 - row) : row;
+    for (let col = 0; col < W; col++) {
+      const srcCol = flipHorizontal ? (W - 1 - col) : col;
+      const i = row * W + col;
+      const p = (srcRow * W + srcCol) * 4;
+      const r = src[p], g = src[p + 1], b = src[p + 2];
     let y, u, v;
     if (fullRange) {
       y = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -320,9 +335,10 @@ function convertI420(imageData, fullRange) {
       u = 128 + (224 / 255) * (-0.168736 * r - 0.331264 * g + 0.5 * b);
       v = 128 + (224 / 255) * (0.5 * r - 0.418688 * g - 0.081312 * b);
     }
-    yPlane[i] = clamp255(y);
-    uFull[i] = u;
-    vFull[i] = v;
+      yPlane[i] = clamp255(y);
+      uFull[i] = u;
+      vFull[i] = v;
+    }
   }
 
   for (let by = 0; by < UV_H; by++) {
@@ -370,7 +386,11 @@ convertBtn.addEventListener("click", async () => {
   try {
     draw();
     const imageData = ctx.getImageData(0, 0, W, H);
-    const bytes = convertI420(imageData, rangeSel.value === "full");
+    const bytes = convertI420(imageData, {
+      fullRange: rangeSel.value === "full",
+      flipV: flipV.checked,
+      flipH: flipH.checked
+    });
     if (bytes.byteLength !== 1382400) {
       throw new Error("Tamanho inválido: " + bytes.byteLength + " bytes (esperado 1382400). Conversão abortada.");
     }
@@ -384,7 +404,9 @@ convertBtn.addEventListener("click", async () => {
     shaEl.textContent = await sha256Hex(bytes);
     drawThumbY(bytes.subarray(0, Y_SIZE));
     setStatus("Gerado: " + bytes.byteLength.toLocaleString("pt-BR") + " bytes (" +
-      (rangeSel.value === "full" ? "faixa completa" : "BT.601 limitada") + ").", "ok");
+      (rangeSel.value === "full" ? "faixa completa" : "BT.601 limitada") +
+      (flipV.checked ? ", virado de ponta cabeça" : "") +
+      (flipH.checked ? ", espelhado" : "") + ").", "ok");
   } catch (e) {
     resultBytes = null;
     downloadBtn.disabled = true;

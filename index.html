@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0e0f12">
 <meta name="description" content="Gera sequência YUV I420 (yuv420p) 720x1280 com vivacidade a partir de uma selfie, direto no navegador.">
-<title>Gerador I420 — 720×1280 com vivacidade</title>
+<title>Gerador I420 — 720×1280 com vivacidade · v7.1</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <style>
@@ -29,6 +29,7 @@
   header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
   h1{font-size:1.35rem;margin:0}
   .sub{color:var(--muted);font-size:.9rem;margin:4px 0 0}
+  .ver{display:inline-block;background:var(--accent);color:#fff;border-radius:6px;padding:1px 7px;font-weight:600;font-size:.8rem}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
   @media (max-width:760px){.grid{grid-template-columns:1fr}}
   .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
@@ -85,8 +86,8 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Gerador I420 — 720×1280</h1>
-      <p class="sub">Selfie → sequência <span class="mono">.yuv</span> I420 com vivacidade · tudo no navegador · <strong>versão 7</strong></p>
+      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.1</span></h1>
+      <p class="sub">Selfie → sequência <span class="mono">.yuv</span> I420 com vivacidade · tudo no navegador</p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
   </header>
@@ -111,7 +112,7 @@
       </div>
       <label for="zoom">Zoom: <span id="zoomVal">1.00x</span></label>
       <input id="zoom" type="range" min="0.4" max="3" step="0.01" value="1">
-      <p class="hint">Arraste para reposicionar. Zoom pelo slider ou pela roda do mouse. Os olhos são marcados automaticamente pela detecção; se ela falhar, use "Marcar olhos" na seção 3.</p>
+      <p class="hint">Arraste para reposicionar. Zoom pelo slider ou pela roda do mouse. Os olhos são marcados pela detecção; se ela falhar, use "Marcar olhos" na seção 3.</p>
     </section>
 
     <section class="card">
@@ -230,6 +231,7 @@ const canvas = $("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: 
 const drop = $("drop"), fileInput = $("file"), zoomInput = $("zoom"), zoomVal = $("zoomVal");
 const rangeSel = $("range"), flipV = $("flipV"), flipH = $("flipH"), useY4M = $("useY4M");
 const detectBtn = $("detect"), convertBtn = $("convert"), downloadBtn = $("download"), cancelBtn = $("cancel");
+const openBlob = { style: {} };
 const statusEl = $("status"), hexEl = $("hex"), shaEl = $("sha"), thumbY = $("thumbY");
 const bar = $("bar"), barFill = bar.querySelector("i");
 const kvFrames = $("kvFrames"), kvSize = $("kvSize");
@@ -244,6 +246,7 @@ let offsetX = 0, offsetY = 0;
 let rotation = 0;
 let blobUrl = null;
 let resultBlob = null;
+let resultBytes = null;
 
 let baseCanvas = null;
 let face = null;
@@ -377,6 +380,7 @@ function draw() {
 function markDirty() {
   invalidateBase();
   resultBlob = null;
+  resultBytes = null;
   downloadBtn.disabled = true;
   hexEl.textContent = "—"; shaEl.textContent = "—";
   thumbY.style.display = "none";
@@ -432,7 +436,7 @@ function buildPlan(n, fps) {
   return out;
 }
 
-/* ---------- render de quadro ---------- */
+/* ---------- grão ---------- */
 let grainTiles = [];
 function buildGrain() {
   if (grainTiles.length) return;
@@ -456,11 +460,12 @@ function eyeBox(e) {
   return { x: clamp(e.x, w / 2, W - w / 2), y: clamp(e.y, h / 2, H - h / 2), w, h };
 }
 
+/* ---------- render ---------- */
 function renderAt(t) {
-  const b = baseCanvas || buildBase();
+  const b = buildBase();
   if (!b) return;
 
-  const n = +framesEl.value;
+  const n = +framesEl.value || 1;
   if (!plan) plan = buildPlan(n, +fpsEl.value);
   const idx = ((Math.round(t * +fpsEl.value) % plan.length) + plan.length) % plan.length;
   const s = plan[idx];
@@ -470,34 +475,31 @@ function renderAt(t) {
   ctx.drawImage(b, (W - w) / 2 + s.sx, (H - h) / 2 + s.sy, w, h);
 
   if (face) {
-    for (const e of [face.eyeL, face.eyeR]) {
+    [face.eyeL, face.eyeR].forEach(e => {
       const bx = eyeBox(e);
       const sx = bx.x - bx.w / 2, sy = bx.y - bx.h / 2;
       const nh = Math.max(1.5, bx.h * (1 - s.k * 0.88));
-      const ny = bx.y - nh / 2;
-      ctx.drawImage(b, sx, sy, bx.w, bx.h, sx + s.gx, ny + s.gy, bx.w, nh);
+      ctx.drawImage(b, sx, sy, bx.w, bx.h, sx + s.gx, bx.y - nh / 2 + s.gy, bx.w, nh);
       if (s.k > 0.06) {
         ctx.fillStyle = "rgba(18,14,12," + (0.42 * s.k).toFixed(3) + ")";
         ctx.fillRect(sx + s.gx, bx.y + s.gy - 1.5, bx.w, 3);
       }
-    }
+    });
     if (s.mk > 0.02) {
       const mw = face.d * 0.95, mh = face.d * 0.40;
       const mx = clamp(face.mouth.x, mw / 2, W - mw / 2);
       const my = clamp(face.mouth.y, mh / 2, H - mh / 2);
-      const sx = mx - mw / 2, sy = my - mh / 2;
-      const nh = mh * (1 - s.mk * 0.30);
-      ctx.drawImage(b, sx, sy, mw, mh, sx, my - nh / 2, mw, nh);
+      const nh2 = mh * (1 - s.mk * 0.30);
+      ctx.drawImage(b, mx - mw / 2, my - mh / 2, mw, mh, mx - mw / 2, my - nh2 / 2, mw, nh2);
     }
   }
 
-  const gAmt = +grainEl.value / 100;
-  if (gAmt > 0 && grainTiles.length) {
+  const g = +grainEl.value / 100;
+  if (g > 0 && grainTiles.length) {
     const tile = grainTiles[(Math.random() * grainTiles.length) | 0];
-    const ox = -((Math.random() * 128) | 0), oy = -((Math.random() * 128) | 0);
     ctx.globalCompositeOperation = "overlay";
-    ctx.globalAlpha = gAmt * 0.35;
-    ctx.drawImage(tile, ox, oy);
+    ctx.globalAlpha = g * 0.35;
+    ctx.drawImage(tile, -((Math.random() * 128) | 0), -((Math.random() * 128) | 0));
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
   }
@@ -547,20 +549,27 @@ window.addEventListener("paste", e => {
 
 /* ---------- arrastar / zoom / marcar ---------- */
 let dragging = false, lastX = 0, lastY = 0;
+let snap = null;
+
 function canvasPt(e) {
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
 }
+
 canvas.addEventListener("pointerdown", e => {
   if (!img) return;
   const p = canvasPt(e);
   if (marking) {
-    markStart = p; markRect = { x: p.x, y: p.y, w: 0, h: 0 };
-    canvas.setPointerCapture(e.pointerId); return;
+    markStart = p;
+    markRect = { x: p.x, y: p.y, w: 0, h: 0 };
+    snap = { x: offsetX, y: offsetY };
+    canvas.setPointerCapture(e.pointerId);
+    return;
   }
   dragging = true; lastX = e.clientX; lastY = e.clientY;
   canvas.setPointerCapture(e.pointerId);
 });
+
 canvas.addEventListener("pointermove", e => {
   if (marking && markStart) {
     const p = canvasPt(e);
@@ -568,7 +577,8 @@ canvas.addEventListener("pointermove", e => {
       x: Math.min(markStart.x, p.x), y: Math.min(markStart.y, p.y),
       w: Math.abs(p.x - markStart.x), h: Math.abs(p.y - markStart.y)
     };
-    draw(); return;
+    draw();
+    return;
   }
   if (!dragging || !img) return;
   const r = canvas.getBoundingClientRect();
@@ -577,6 +587,7 @@ canvas.addEventListener("pointermove", e => {
   lastX = e.clientX; lastY = e.clientY;
   invalidateBase(); draw(); markDirty();
 });
+
 ["pointerup", "pointercancel"].forEach(ev => canvas.addEventListener(ev, () => {
   if (marking && markRect && markRect.w > 20 && markRect.h > 10) {
     const cx = markRect.x + markRect.w / 2, cy = markRect.y + markRect.h / 2;
@@ -587,11 +598,22 @@ canvas.addEventListener("pointermove", e => {
       d: markRect.w * 0.5
     };
     faceRaw = null;
-    updateEyeInfo();
     marking = false; markRect = null; markStart = null;
+    snap = null;
+    updateEyeInfo();
     invalidateBase(); draw();
     setStatus("Olhos marcados manualmente.", "ok");
     return;
+  }
+  if (snap) {
+    const dx = offsetX - snap.x, dy = offsetY - snap.y;
+    offsetX = snap.x; offsetY = snap.y;
+    if (face) {
+      face.eyeL.x -= dx; face.eyeL.y -= dy;
+      face.eyeR.x -= dx; face.eyeR.y -= dy;
+      face.mouth.x -= dx; face.mouth.y -= dy;
+    }
+    snap = null; invalidateBase(); draw();
   }
   markStart = null;
   if (!marking) markRect = null;
@@ -619,8 +641,7 @@ framesEl.addEventListener("input", () => { plan = null; updateSizes(); });
 function updateSizes() {
   const n = +framesEl.value;
   framesVal.textContent = n;
-  const fps = +fpsEl.value;
-  framesSec.textContent = "(" + (n / fps).toFixed(1) + " s)";
+  framesSec.textContent = "(" + (n / +fpsEl.value).toFixed(1) + " s)";
   kvFrames.textContent = n;
   const total = n * TOTAL + (useY4M.checked ? n * 6 + 60 : 0);
   kvSize.textContent = total.toLocaleString("pt-BR") + " bytes" + (total > 60e6 ? " · arquivo grande" : "");
@@ -637,7 +658,8 @@ markEyesBtn.addEventListener("click", () => {
 /* ---------- pré-visualização ---------- */
 function stopPreview() {
   if (previewRAF) cancelAnimationFrame(previewRAF);
-  previewRAF = 0; previewBtn.textContent = "Pré-visualizar";
+  previewRAF = 0;
+  previewBtn.textContent = "Pré-visualizar";
   draw();
 }
 function loop(now) {
@@ -652,8 +674,8 @@ function loop(now) {
 previewBtn.addEventListener("click", () => {
   if (previewRAF) { stopPreview(); return; }
   if (!img) return;
-  if (livenessEl.checked && !face) { setStatus("Marque os olhos antes de pré-visualizar.", "err"); return; }
-  buildBase(); buildGrain();
+  if (!face) { setStatus("Marque os olhos antes de pré-visualizar.", "err"); return; }
+  buildGrain(); buildBase();
   previewIdx = 0; previewLast = 0;
   previewBtn.textContent = "Parar";
   previewRAF = requestAnimationFrame(loop);
@@ -735,12 +757,12 @@ function drawThumbY(yPlane) {
   thumbY.style.display = "block";
 }
 
+/* ---------- exportação ---------- */
 convertBtn.addEventListener("click", async () => {
   if (!img || busy) return;
-  if (livenessEl.checked && !face) { setStatus("Marque os olhos antes de gerar com vivacidade.", "err"); return; }
+  if (livenessEl.checked && !face) { setStatus("Marque os olhos antes de gerar.", "err"); return; }
 
   const n = +framesEl.value;
-  const fps = +fpsEl.value;
   const animOn = livenessEl.checked && n > 1;
   if (n > 90) {
     const mb = (n * TOTAL / 1e6).toFixed(0);
@@ -765,19 +787,17 @@ convertBtn.addEventListener("click", async () => {
     }
 
     buildGrain();
-    const b = buildBase();
-    if (!b) throw new Error("Base não construída.");
-
-    if (animOn) plan = buildPlan(n, fps);
+    if (!buildBase()) throw new Error("Base não construída.");
+    if (animOn) plan = buildPlan(n, +fpsEl.value);
 
     if (y4m) {
-      const hdr = new TextEncoder().encode("YUV4MPEG2 W" + W + " H" + H + " F" + fps + ":1 Ip A1:1 C420jpeg\n");
+      const hdr = new TextEncoder().encode("YUV4MPEG2 W" + W + " H" + H + " F" + fpsEl.value + ":1 Ip A1:1 C420jpeg\n");
       if (writable) await writable.write(hdr); else parts.push(hdr);
     }
 
     for (let i = 0; i < n; i++) {
       if (cancelFlag) throw new Error("Cancelado.");
-      if (animOn) renderAt(i / fps); else { ctx.drawImage(b, 0, 0); }
+      if (animOn) renderAt(i / +fpsEl.value); else ctx.drawImage(baseCanvas, 0, 0);
       const data = ctx.getImageData(0, 0, W, H);
       const bytes = convertI420(data, {
         fullRange: rangeSel.value === "full",
@@ -802,6 +822,7 @@ convertBtn.addEventListener("click", async () => {
 
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = URL.createObjectURL(resultBlob);
+    resultBytes = new Uint8Array(1);
     downloadBtn.disabled = false;
 
     hexEl.textContent = "—";
@@ -830,7 +851,7 @@ convertBtn.addEventListener("click", async () => {
 cancelBtn.addEventListener("click", () => { cancelFlag = true; });
 
 downloadBtn.addEventListener("click", () => {
-  if (!resultBlob || !blobUrl) return;
+  if (!resultBytes || !blobUrl) return;
   const a = document.createElement("a");
   a.href = blobUrl;
   a.download = "selfie_720x1280_i420.yuv";
@@ -921,7 +942,7 @@ async function detectAndFrame() {
     setStatus("Rosto detectado" + (conf !== null ? " (" + conf + "%)" : "") +
       (faceRaw ? " · olhos marcados" : " · marque os olhos") + ". Ajuste e gere.", "ok");
   } catch (e) {
-    setStatus("Detecção indisponível (precisa de internet). Enquadre manualmente e use \"Marcar olhos\".", "err");
+    setStatus("Detecção indisponível. Enquadre manualmente e use \"Marcar olhos\".", "err");
   } finally {
     detectBtn.disabled = !img;
   }

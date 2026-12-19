@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "i420-720x1280-v7";
+const CACHE = "i420-720x1280-v71";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,11 +8,16 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", event => {
-  event.waitUntil(
-    caches.open(CACHE)
-      .then(cache => cache.addAll(ASSETS))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(ASSETS.map(async url => {
+      try {
+        const res = await fetch(new Request(url, { cache: "reload" }));
+        if (res && res.ok) await cache.put(url, res);
+      } catch (e) {}
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", event => {
@@ -32,14 +37,12 @@ self.addEventListener("fetch", event => {
     caches.match(req, { ignoreSearch: true }).then(cached => {
       if (cached) return cached;
       return fetch(req).then(response => {
-        // guarda cópia de respostas válidas da mesma origem para uso offline
         if (response && response.ok && new URL(req.url).origin === self.location.origin) {
           const copy = response.clone();
           caches.open(CACHE).then(cache => cache.put(req, copy));
         }
         return response;
       }).catch(() => {
-        // fallback offline para navegação
         if (req.mode === "navigate") return caches.match("./index.html");
         throw new Error("offline");
       });

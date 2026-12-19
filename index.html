@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0e0f12">
 <meta name="description" content="Gera sequência YUV I420 (yuv420p) 720x1280 com vivacidade a partir de uma selfie, direto no navegador.">
-<title>Gerador I420 — 720×1280 com vivacidade · v7.1</title>
+<title>Gerador I420 — 720×1280 com vivacidade · v7.2</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <style>
@@ -86,7 +86,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.1</span></h1>
+      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.2</span></h1>
       <p class="sub">Selfie → sequência <span class="mono">.yuv</span> I420 com vivacidade · tudo no navegador</p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
@@ -781,9 +781,16 @@ convertBtn.addEventListener("click", async () => {
 
   try {
     if (window.showSaveFilePicker && n * TOTAL > 40e6) {
-      const h = await window.showSaveFilePicker({ suggestedName: name });
-      writable = await h.createWritable();
-      savedName = h.name;
+      try {
+        const h = await window.showSaveFilePicker({ suggestedName: name });
+        writable = await h.createWritable();
+        savedName = h.name;
+      } catch (e) {
+        writable = null; savedName = null;
+        if (e && e.name !== "AbortError") {
+          setStatus("Seletor indisponível, gerando em memória…", "");
+        }
+      }
     }
 
     buildGrain();

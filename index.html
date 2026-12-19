@@ -46,7 +46,7 @@
     background:#000;touch-action:none;cursor:grab;border:1px solid var(--border);
   }
   #guide{
-    position:absolute;left:19%;right:19%;top:11%;height:50%;
+    position:absolute;left:18%;right:18%;top:16%;height:56%;
     border:2px dashed var(--accent);border-radius:50%;
     pointer-events:none;opacity:.75;
   }
@@ -82,7 +82,7 @@
   <header>
     <div>
       <h1>Conversor I420 — 720×1280</h1>
-      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado. · <strong>versão 4</strong></p>
+      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado. · <strong>versão 5</strong></p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
   </header>
@@ -166,6 +166,7 @@ const thumbY = $("thumbY");
 let img = null;          // HTMLImageElement | ImageBitmap
 let zoom = 1;            // 1..3
 let offsetX = 0, offsetY = 0; // deslocamento em px do canvas
+let rotation = 0;        // correção de inclinação da cabeça (rad), via linha dos olhos
 let blobUrl = null;
 let resultBytes = null;
 
@@ -199,9 +200,13 @@ function baseScale() {
   if (!img) return 1;
   return Math.max(W / img.width, H / img.height); // cover
 }
+function effScale() {
+  // margem extra quando há rotação, pra não abrir canto vazio
+  return baseScale() * zoom * (rotation ? 1.06 : 1);
+}
 function clampOffset() {
   if (!img) { offsetX = offsetY = 0; return; }
-  const s = baseScale() * zoom;
+  const s = effScale();
   const dw = img.width * s, dh = img.height * s;
   const maxX = Math.max(0, (dw - W) / 2), maxY = Math.max(0, (dh - H) / 2);
   offsetX = Math.min(maxX, Math.max(-maxX, offsetX));
@@ -220,12 +225,19 @@ function draw() {
     return;
   }
   clampOffset();
-  const s = baseScale() * zoom;
+  const s = effScale();
   const dw = img.width * s, dh = img.height * s;
   const dx = (W - dw) / 2 + offsetX, dy = (H - dh) / 2 + offsetY;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
+  ctx.save();
+  if (rotation) {
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(rotation);
+    ctx.translate(-W / 2, -H / 2);
+  }
   ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.restore();
 }
 function markDirty() {
   // enquadramento/faixa mudou: resultado anterior não vale mais
@@ -260,6 +272,7 @@ async function loadFile(file) {
     img = bitmap;
     zoom = 1; zoomInput.value = "1"; zoomVal.textContent = "1.00x";
     offsetX = offsetY = 0;
+    rotation = 0;
     draw();
     markDirty();
     convertBtn.disabled = false;
@@ -465,19 +478,32 @@ function loadFaceDetector() {
   return faceDetectorPromise;
 }
 
-function frameFace(box) {
-  // rosto ocupando ~58% da largura, centro do rosto a 36% da altura do quadro
-  const targetFaceW = W * 0.58;
-  const wantedZoom = targetFaceW / (box.width * baseScale());
+function frameFace(box, keypoints) {
+  // Alinhamento pela linha dos olhos (keypoints), não só pela caixa:
+  // - centro horizontal = ponto médio entre os olhos, cravado em W/2
+  // - olhos a 37% da altura; largura do rosto ~54% do quadro
+  // - inclinação da cabeça corrigida girando a imagem no sentido contrário
+  let anchorX = box.originX + box.width / 2;
+  let anchorY = box.originY + box.height / 2;
+  let targetY = H * 0.44;
+  rotation = 0;
+  if (keypoints && keypoints.length >= 2) {
+    const re = keypoints[0], le = keypoints[1]; // olho direito / esquerdo (coords da imagem)
+    anchorX = (re.x + le.x) / 2;
+    anchorY = (re.y + le.y) / 2;
+    targetY = H * 0.37;
+    const angle = Math.atan2(le.y - re.y, le.x - re.x);
+    if (Math.abs(angle) < 0.35) rotation = -angle; // só corrige inclinação plausível
+  }
+  const targetFaceW = W * 0.54;
+  const wantedZoom = targetFaceW / (box.width * baseScale() * (rotation ? 1.06 : 1));
   zoom = Math.min(3, Math.max(1, wantedZoom));
   zoomInput.value = String(zoom);
   zoomVal.textContent = zoom.toFixed(2) + "x";
-  const s = baseScale() * zoom;
+  const s = effScale();
   const dw = img.width * s, dh = img.height * s;
-  const faceCx = box.originX + box.width / 2;
-  const faceCy = box.originY + box.height / 2;
-  offsetX = W / 2 - ((W - dw) / 2 + faceCx * s);
-  offsetY = H * 0.36 - ((H - dh) / 2 + faceCy * s);
+  offsetX = W / 2 - ((W - dw) / 2 + anchorX * s);
+  offsetY = targetY - ((H - dh) / 2 + anchorY * s);
   draw(); // clampOffset dentro de draw() mantém a imagem cobrindo o quadro
   markDirty();
 }
@@ -501,10 +527,14 @@ async function detectAndFrame() {
       return;
     }
     const b = det.boundingBox;
+    // keypoints vêm normalizados (0..1) em relação à imagem de entrada
+    const keypoints = (det.keypoints || []).map(k => ({
+      x: k.x * img.width, y: k.y * img.height
+    }));
     frameFace({
       originX: b.originX / down, originY: b.originY / down,
       width: b.width / down, height: b.height / down
-    });
+    }, keypoints);
     const conf = det.categories && det.categories[0]
       ? Math.round(det.categories[0].score * 100) : null;
     setStatus("Rosto detectado" + (conf !== null ? " (" + conf + "%)" : "") +

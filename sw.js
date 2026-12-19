@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "i420-720x1280-v5";
+const CACHE = "i420-720x1280-v6";
 const ASSETS = [
   "./",
   "./index.html",

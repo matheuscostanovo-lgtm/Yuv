@@ -82,7 +82,7 @@
   <header>
     <div>
       <h1>Conversor I420 — 720×1280</h1>
-      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado. · <strong>versão 5</strong></p>
+      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado. · <strong>versão 6</strong></p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
   </header>
@@ -106,7 +106,7 @@
         <button id="detect" type="button" disabled style="width:100%">Detectar rosto e enquadrar</button>
       </div>
       <label for="zoom">Zoom: <span id="zoomVal">1.00x</span></label>
-      <input id="zoom" type="range" min="1" max="3" step="0.01" value="1">
+      <input id="zoom" type="range" min="0.4" max="3" step="0.01" value="1">
       <p class="hint">Arraste a imagem no quadro para reposicionar. Zoom pelo slider ou pela roda do mouse sobre o quadro (ancorado no centro).</p>
     </section>
 
@@ -208,7 +208,8 @@ function clampOffset() {
   if (!img) { offsetX = offsetY = 0; return; }
   const s = effScale();
   const dw = img.width * s, dh = img.height * s;
-  const maxX = Math.max(0, (dw - W) / 2), maxY = Math.max(0, (dh - H) / 2);
+  // vale pros dois sentidos: imagem maior que o quadro (cover) ou menor (zoom out)
+  const maxX = Math.abs(dw - W) / 2, maxY = Math.abs(dh - H) / 2;
   offsetX = Math.min(maxX, Math.max(-maxX, offsetX));
   offsetY = Math.min(maxY, Math.max(-maxY, offsetY));
 }
@@ -230,6 +231,15 @@ function draw() {
   const dx = (W - dw) / 2 + offsetX, dy = (H - dh) / 2 + offsetY;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
+  if (dw < W || dh < H) {
+    // zoom out: preenche o fundo com a própria foto ampliada, desfocada e escurecida
+    const bs = baseScale() * 1.15;
+    ctx.save();
+    try { ctx.filter = "blur(48px) brightness(0.55)"; } catch (e) {}
+    ctx.drawImage(img, (W - img.width * bs) / 2, (H - img.height * bs) / 2,
+      img.width * bs, img.height * bs);
+    ctx.restore();
+  }
   ctx.save();
   if (rotation) {
     ctx.translate(W / 2, H / 2);
@@ -313,7 +323,7 @@ canvas.addEventListener("pointermove", e => {
 ["pointerup", "pointercancel"].forEach(ev => canvas.addEventListener(ev, () => { dragging = false; }));
 
 function setZoom(z) {
-  zoom = Math.min(3, Math.max(1, z));
+  zoom = Math.min(3, Math.max(0.4, z));
   zoomInput.value = String(zoom);
   zoomVal.textContent = zoom.toFixed(2) + "x";
   draw(); markDirty(); // zoom ancorado no centro: offset é mantido e clampado em draw()
@@ -491,13 +501,14 @@ function frameFace(box, keypoints) {
     const re = keypoints[0], le = keypoints[1]; // olho direito / esquerdo (coords da imagem)
     anchorX = (re.x + le.x) / 2;
     anchorY = (re.y + le.y) / 2;
-    targetY = H * 0.37;
+    targetY = H * 0.40;
     const angle = Math.atan2(le.y - re.y, le.x - re.x);
     if (Math.abs(angle) < 0.35) rotation = -angle; // só corrige inclinação plausível
   }
-  const targetFaceW = W * 0.54;
+  const targetFaceW = W * 0.50;
   const wantedZoom = targetFaceW / (box.width * baseScale() * (rotation ? 1.06 : 1));
-  zoom = Math.min(3, Math.max(1, wantedZoom));
+  // zoom pode ir abaixo de 1: foto fechada demais precisa afastar, não só aproximar
+  zoom = Math.min(3, Math.max(0.4, wantedZoom));
   zoomInput.value = String(zoom);
   zoomVal.textContent = zoom.toFixed(2) + "x";
   const s = effScale();

@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0e0f12">
+<meta name="description" content="Converte uma selfie para YUV I420 (yuv420p) 720x1280, 1.382.400 bytes, direto no navegador.">
+<title>Conversor I420 — 720×1280</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<style>
+  :root{
+    --bg:#0e0f12; --panel:#171a20; --panel2:#1f232c; --text:#eef1f6; --muted:#9aa4b2;
+    --accent:#4da3ff; --accent2:#2f7fe0; --border:#2a2f3a; --ok:#3ecf8e; --err:#ff6b6b;
+    --radius:14px;
+  }
+  [data-theme="light"]{
+    --bg:#f4f6f9; --panel:#ffffff; --panel2:#eef1f6; --text:#14181f; --muted:#5b6572;
+    --accent:#1668c4; --accent2:#0f55a3; --border:#d5dbe4;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:16px;
+  }
+  .wrap{max-width:980px;margin:0 auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  h1{font-size:1.35rem;margin:0}
+  .sub{color:var(--muted);font-size:.9rem;margin:4px 0 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+  @media (max-width:760px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+  .card h2{font-size:1rem;margin:0 0 12px}
+  #drop{
+    border:2px dashed var(--border);border-radius:var(--radius);padding:22px 14px;
+    text-align:center;color:var(--muted);cursor:pointer;transition:border-color .15s,background .15s;
+  }
+  #drop:hover,#drop.over{border-color:var(--accent);background:var(--panel2);color:var(--text)}
+  #drop strong{color:var(--text)}
+  .stage{display:flex;justify-content:center;margin-top:14px}
+  #canvas{
+    width:min(100%,360px);aspect-ratio:9/16;height:auto;border-radius:10px;
+    background:#000;touch-action:none;cursor:grab;border:1px solid var(--border);
+  }
+  #canvas:active{cursor:grabbing}
+  label{display:block;font-size:.88rem;color:var(--muted);margin:14px 0 6px}
+  input[type="range"]{width:100%}
+  select,button,.btn{
+    font:inherit;border-radius:10px;border:1px solid var(--border);
+    background:var(--panel2);color:var(--text);padding:10px 14px;
+  }
+  select{width:100%}
+  button,.btn{cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;width:100%}
+  button.primary:hover{background:var(--accent2)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .row>*{flex:1}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.82rem;word-break:break-all}
+  .kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border);font-size:.9rem}
+  .kv:last-child{border-bottom:none}
+  .kv span:first-child{color:var(--muted)}
+  #status{margin-top:12px;font-size:.9rem;min-height:1.2em}
+  #status.ok{color:var(--ok)} #status.err{color:var(--err)}
+  #thumbY{width:90px;aspect-ratio:9/16;border-radius:6px;border:1px solid var(--border);background:#000;display:none}
+  .hint{color:var(--muted);font-size:.82rem;line-height:1.45}
+  #themeBtn{padding:8px 12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Conversor I420 — 720×1280</h1>
+      <p class="sub">Selfie → <span class="mono">.yuv</span> bruto I420 (yuv420p, 8 bits) · 1.382.400 bytes · tudo no seu navegador, nada é enviado.</p>
+    </div>
+    <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1. Envie e enquadre (9:16)</h2>
+      <div id="drop" role="button" tabindex="0" aria-label="Enviar imagem">
+        <strong>Clique para enviar</strong><br>
+        ou arraste e solte a imagem aqui<br>
+        ou cole com Ctrl+V
+      </div>
+      <input id="file" type="file" accept="image/*" hidden>
+      <div class="stage">
+        <canvas id="canvas" width="720" height="1280"></canvas>
+      </div>
+      <label for="zoom">Zoom: <span id="zoomVal">1.00x</span></label>
+      <input id="zoom" type="range" min="1" max="3" step="0.01" value="1">
+      <p class="hint">Arraste a imagem no quadro para reposicionar. Zoom pelo slider ou pela roda do mouse sobre o quadro (ancorado no centro).</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Converta e baixe</h2>
+      <label for="range">Faixa de cor</label>
+      <select id="range">
+        <option value="limited" selected>BT.601 limitada (16–235)</option>
+        <option value="full">Faixa completa (0–255)</option>
+      </select>
+
+      <div style="margin-top:16px">
+        <button id="convert" class="primary" type="button" disabled>Gerar .yuv I420</button>
+      </div>
+      <div class="row">
+        <button id="download" type="button" disabled>Baixar selfie_720x1280_i420.yuv</button>
+        <a id="openBlob" class="btn" href="#" target="_blank" rel="noopener" style="display:none">Abrir blob</a>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+
+      <div class="kv"><span>Formato</span><span class="mono">I420 / yuv420p planar, 8 bits</span></div>
+      <div class="kv"><span>Resolução</span><span class="mono">720×1280 (9:16)</span></div>
+      <div class="kv"><span>Tamanho exato</span><span class="mono">1.382.400 bytes</span></div>
+      <div class="kv"><span>Plano Y</span><span class="mono">921.600 bytes (0..921599)</span></div>
+      <div class="kv"><span>Plano U</span><span class="mono">230.400 bytes (921600..1151999)</span></div>
+      <div class="kv"><span>Plano V</span><span class="mono">230.400 bytes (1152000..1382399)</span></div>
+      <div class="kv"><span>Primeiros 16 bytes (hex)</span><span class="mono" id="hex">—</span></div>
+      <div class="kv"><span>SHA-256</span><span class="mono" id="sha">—</span></div>
+
+      <label>Miniatura do plano Y (luma)</label>
+      <canvas id="thumbY" width="180" height="320"></canvas>
+      <p class="hint">Validação com ffplay:<br>
+      <span class="mono">ffplay -f rawvideo -pixel_format yuv420p -video_size 720x1280 selfie_720x1280_i420.yuv</span></p>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+const W = 720, H = 1280;
+const Y_SIZE = W * H;            // 921600
+const UV_W = W / 2, UV_H = H / 2;
+const UV_SIZE = UV_W * UV_H;     // 230400
+const TOTAL = Y_SIZE + UV_SIZE * 2; // 1382400
+
+const $ = id => document.getElementById(id);
+const canvas = $("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+const drop = $("drop"), fileInput = $("file"), zoomInput = $("zoom"), zoomVal = $("zoomVal");
+const rangeSel = $("range"), convertBtn = $("convert"), downloadBtn = $("download");
+const openBlob = $("openBlob"), statusEl = $("status"), hexEl = $("hex"), shaEl = $("sha");
+const thumbY = $("thumbY");
+
+let img = null;          // HTMLImageElement | ImageBitmap
+let zoom = 1;            // 1..3
+let offsetX = 0, offsetY = 0; // deslocamento em px do canvas
+let blobUrl = null;
+let resultBytes = null;
+
+function setStatus(msg, kind) {
+  statusEl.textContent = msg || "";
+  statusEl.className = kind || "";
+}
+
+/* ---------- tema ---------- */
+(function initTheme() {
+  const saved = localStorage.getItem("i420-theme");
+  const prefersLight = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches;
+  const theme = saved || (prefersLight ? "light" : "dark");
+  applyTheme(theme);
+  $("themeBtn").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    localStorage.setItem("i420-theme", next);
+    applyTheme(next);
+  });
+  function applyTheme(t) {
+    if (t === "light") document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+    $("themeBtn").textContent = t === "light" ? "Tema escuro" : "Tema claro";
+    document.querySelector('meta[name="theme-color"]')
+      .setAttribute("content", t === "light" ? "#f4f6f9" : "#0e0f12");
+  }
+})();
+
+/* ---------- desenho / enquadramento ---------- */
+function baseScale() {
+  if (!img) return 1;
+  return Math.max(W / img.width, H / img.height); // cover
+}
+function clampOffset() {
+  if (!img) { offsetX = offsetY = 0; return; }
+  const s = baseScale() * zoom;
+  const dw = img.width * s, dh = img.height * s;
+  const maxX = Math.max(0, (dw - W) / 2), maxY = Math.max(0, (dh - H) / 2);
+  offsetX = Math.min(maxX, Math.max(-maxX, offsetX));
+  offsetY = Math.min(maxY, Math.max(-maxY, offsetY));
+}
+function draw() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W, H);
+  if (!img) {
+    ctx.fillStyle = "#8a93a3";
+    ctx.font = "600 34px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Envie uma selfie", W / 2, H / 2 - 14);
+    ctx.font = "26px system-ui, sans-serif";
+    ctx.fillText("720 × 1280 · 9:16", W / 2, H / 2 + 34);
+    return;
+  }
+  clampOffset();
+  const s = baseScale() * zoom;
+  const dw = img.width * s, dh = img.height * s;
+  const dx = (W - dw) / 2 + offsetX, dy = (H - dh) / 2 + offsetY;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, dx, dy, dw, dh);
+}
+function markDirty() {
+  // enquadramento/faixa mudou: resultado anterior não vale mais
+  resultBytes = null;
+  downloadBtn.disabled = true;
+  openBlob.style.display = "none";
+  hexEl.textContent = "—";
+  shaEl.textContent = "—";
+  thumbY.style.display = "none";
+  if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+}
+
+/* ---------- entrada de imagem ---------- */
+async function loadFile(file) {
+  if (!file || !file.type.startsWith("image/")) {
+    setStatus("Arquivo inválido: envie uma imagem.", "err");
+    return;
+  }
+  try {
+    let bitmap;
+    if ("createImageBitmap" in window) {
+      bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => createImageBitmap(file));
+    } else {
+      bitmap = await new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const el = new Image();
+        el.onload = () => { URL.revokeObjectURL(url); resolve(el); };
+        el.onerror = reject;
+        el.src = url;
+      });
+    }
+    img = bitmap;
+    zoom = 1; zoomInput.value = "1"; zoomVal.textContent = "1.00x";
+    offsetX = offsetY = 0;
+    draw();
+    markDirty();
+    convertBtn.disabled = false;
+    setStatus("Imagem carregada (" + img.width + "×" + img.height + "). Ajuste o enquadramento e gere o .yuv.", "ok");
+  } catch (e) {
+    setStatus("Não consegui ler essa imagem.", "err");
+  }
+}
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+fileInput.addEventListener("change", () => { loadFile(fileInput.files[0]); fileInput.value = ""; });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => loadFile(e.dataTransfer.files && e.dataTransfer.files[0]));
+window.addEventListener("paste", e => {
+  const items = (e.clipboardData && e.clipboardData.files) || [];
+  if (items.length) loadFile(items[0]);
+});
+
+/* ---------- arrastar / zoom ---------- */
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener("pointerdown", e => {
+  if (!img) return;
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", e => {
+  if (!dragging || !img) return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width, scaleY = H / rect.height;
+  offsetX += (e.clientX - lastX) * scaleX;
+  offsetY += (e.clientY - lastY) * scaleY;
+  lastX = e.clientX; lastY = e.clientY;
+  draw(); markDirty();
+});
+["pointerup", "pointercancel"].forEach(ev => canvas.addEventListener(ev, () => { dragging = false; }));
+
+function setZoom(z) {
+  zoom = Math.min(3, Math.max(1, z));
+  zoomInput.value = String(zoom);
+  zoomVal.textContent = zoom.toFixed(2) + "x";
+  draw(); markDirty(); // zoom ancorado no centro: offset é mantido e clampado em draw()
+}
+zoomInput.addEventListener("input", () => setZoom(parseFloat(zoomInput.value)));
+canvas.addEventListener("wheel", e => {
+  if (!img) return;
+  e.preventDefault();
+  setZoom(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
+}, { passive: false });
+rangeSel.addEventListener("change", markDirty);
+
+/* ---------- conversão I420 ---------- */
+function clamp255(v) { return v < 0 ? 0 : v > 255 ? 255 : Math.round(v); }
+
+function convertI420(imageData, fullRange) {
+  const src = imageData.data;
+  const out = new Uint8Array(TOTAL);
+  const yPlane = out.subarray(0, Y_SIZE);
+  const uPlane = out.subarray(Y_SIZE, Y_SIZE + UV_SIZE);
+  const vPlane = out.subarray(Y_SIZE + UV_SIZE, TOTAL);
+
+  // croma por pixel, depois média 2x2
+  const uFull = new Float32Array(Y_SIZE);
+  const vFull = new Float32Array(Y_SIZE);
+
+  for (let i = 0, p = 0; i < Y_SIZE; i++, p += 4) {
+    const r = src[p], g = src[p + 1], b = src[p + 2];
+    let y, u, v;
+    if (fullRange) {
+      y = 0.299 * r + 0.587 * g + 0.114 * b;
+      u = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+      v = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+    } else {
+      // BT.601 faixa limitada: Y 16..235, U/V 16..240
+      y = 16 + (219 / 255) * (0.299 * r + 0.587 * g + 0.114 * b);
+      u = 128 + (224 / 255) * (-0.168736 * r - 0.331264 * g + 0.5 * b);
+      v = 128 + (224 / 255) * (0.5 * r - 0.418688 * g - 0.081312 * b);
+    }
+    yPlane[i] = clamp255(y);
+    uFull[i] = u;
+    vFull[i] = v;
+  }
+
+  for (let by = 0; by < UV_H; by++) {
+    const row0 = (by * 2) * W, row1 = row0 + W;
+    for (let bx = 0; bx < UV_W; bx++) {
+      const x = bx * 2;
+      const i00 = row0 + x, i01 = i00 + 1, i10 = row1 + x, i11 = i10 + 1;
+      const o = by * UV_W + bx;
+      uPlane[o] = clamp255((uFull[i00] + uFull[i01] + uFull[i10] + uFull[i11]) / 4);
+      vPlane[o] = clamp255((vFull[i00] + vFull[i01] + vFull[i10] + vFull[i11]) / 4);
+    }
+  }
+  return out;
+}
+
+async function sha256Hex(bytes) {
+  if (window.isSecureContext && window.crypto && crypto.subtle && crypto.subtle.digest) {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  // Fallback seguro: fora de contexto seguro (http/file) crypto.subtle pode não existir.
+  return "indisponível fora de contexto seguro (use https ou localhost)";
+}
+
+function drawThumbY(yPlane) {
+  const tw = thumbY.width, th = thumbY.height;
+  const tctx = thumbY.getContext("2d");
+  const imgData = tctx.createImageData(tw, th);
+  for (let y = 0; y < th; y++) {
+    const sy = Math.floor(y * H / th);
+    for (let x = 0; x < tw; x++) {
+      const sx = Math.floor(x * W / tw);
+      const v = yPlane[sy * W + sx];
+      const o = (y * tw + x) * 4;
+      imgData.data[o] = imgData.data[o + 1] = imgData.data[o + 2] = v;
+      imgData.data[o + 3] = 255;
+    }
+  }
+  tctx.putImageData(imgData, 0, 0);
+  thumbY.style.display = "block";
+}
+
+convertBtn.addEventListener("click", async () => {
+  if (!img) return;
+  try {
+    draw();
+    const imageData = ctx.getImageData(0, 0, W, H);
+    const bytes = convertI420(imageData, rangeSel.value === "full");
+    if (bytes.byteLength !== 1382400) {
+      throw new Error("Tamanho inválido: " + bytes.byteLength + " bytes (esperado 1382400). Conversão abortada.");
+    }
+    resultBytes = bytes;
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    openBlob.href = blobUrl;
+    openBlob.style.display = "inline-block";
+    downloadBtn.disabled = false;
+    hexEl.textContent = [...bytes.subarray(0, 16)].map(b => b.toString(16).padStart(2, "0")).join(" ");
+    shaEl.textContent = await sha256Hex(bytes);
+    drawThumbY(bytes.subarray(0, Y_SIZE));
+    setStatus("Gerado: " + bytes.byteLength.toLocaleString("pt-BR") + " bytes (" +
+      (rangeSel.value === "full" ? "faixa completa" : "BT.601 limitada") + ").", "ok");
+  } catch (e) {
+    resultBytes = null;
+    downloadBtn.disabled = true;
+    setStatus(e.message || "Erro na conversão.", "err");
+  }
+});
+
+downloadBtn.addEventListener("click", () => {
+  if (!resultBytes || !blobUrl) return;
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = "selfie_720x1280_i420.yuv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+});
+
+draw();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+</script>
+</body>
+</html>

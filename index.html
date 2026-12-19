@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0e0f12">
 <meta name="description" content="Gera sequência YUV I420 (yuv420p) 720x1280 com vivacidade a partir de uma selfie, direto no navegador.">
-<title>Gerador I420 — 720×1280 com vivacidade · v7.2</title>
+<title>Gerador I420 — 720×1280 com vivacidade · v7.3</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <style>
@@ -72,7 +72,7 @@
   .kv span:first-child{color:var(--muted)}
   #status{margin-top:12px;font-size:.9rem;min-height:1.2em}
   #status.ok{color:var(--ok)} #status.err{color:var(--err)}
-  #thumbY{width:90px;aspect-ratio:9/16;border-radius:6px;border:1px solid var(--border);background:#000;display:none}
+  #thumbY{width:110px;aspect-ratio:9/16;border-radius:6px;border:1px solid var(--border);background:#000;display:none;image-rendering:auto}
   .hint{color:var(--muted);font-size:.82rem;line-height:1.45}
   #themeBtn{padding:8px 12px}
   .bar{height:6px;background:var(--panel2);border-radius:6px;overflow:hidden;margin-top:12px;display:none}
@@ -86,7 +86,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.2</span></h1>
+      <h1>Gerador I420 — 720×1280 <span class="ver">versão 7.3</span></h1>
       <p class="sub">Selfie → sequência <span class="mono">.yuv</span> I420 com vivacidade · tudo no navegador</p>
     </div>
     <button id="themeBtn" type="button" aria-label="Alternar tema">Tema claro</button>
@@ -144,9 +144,9 @@
       <div class="kv"><span>Primeiros 16 bytes</span><span class="mono" id="hex">—</span></div>
       <div class="kv"><span>SHA-256</span><span class="mono" id="sha">—</span></div>
 
-      <label>Miniatura do plano Y (luma, 1º quadro)</label>
+      <label>Conferência: 1º quadro decodificado do arquivo</label>
       <canvas id="thumbY" width="180" height="320"></canvas>
-      <p class="hint">Validar:<br><span class="mono">ffplay -f rawvideo -pixel_format yuv420p -video_size 720x1280 -framerate 30 selfie.yuv</span></p>
+      <p class="hint">Se esta miniatura sair limpa, o arquivo está certo. Validar no PC:<br><span class="mono">ffplay -f rawvideo -pixel_format yuv420p -video_size 720x1280 -framerate 25 selfie.yuv</span></p>
     </section>
   </div>
 
@@ -226,6 +226,9 @@ const UV_W = W / 2, UV_H = H / 2;
 const UV_SIZE = UV_W * UV_H;
 const TOTAL = Y_SIZE + UV_SIZE * 2;
 
+// base é 8px maior que o quadro, para o balanço não revelar borda
+const BOFF = 4, BW = W + BOFF * 2, BH = H + BOFF * 2;
+
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
 const drop = $("drop"), fileInput = $("file"), zoomInput = $("zoom"), zoomVal = $("zoomVal");
@@ -280,13 +283,13 @@ function tick() { return new Promise(r => setTimeout(r, 0)); }
 })();
 
 /* ---------- transformação / base ---------- */
-function baseScale() { return img ? Math.max(W / img.width, H / img.height) : 1; }
+function baseScale() { return img ? Math.max(BW / img.width, BH / img.height) : 1; }
 function effScale() { return baseScale() * zoom * (rotation ? 1.06 : 1); }
 
 function clampOffset() {
   if (!img) { offsetX = offsetY = 0; return; }
   const s = effScale(), dw = img.width * s, dh = img.height * s;
-  const maxX = Math.abs(dw - W) / 2, maxY = Math.abs(dh - H) / 2;
+  const maxX = Math.abs(dw - BW) / 2, maxY = Math.abs(dh - BH) / 2;
   offsetX = clamp(offsetX, -maxX, maxX);
   offsetY = clamp(offsetY, -maxY, maxY);
 }
@@ -294,9 +297,9 @@ function clampOffset() {
 function transformMatrix() {
   const m = new DOMMatrix();
   if (rotation) {
-    m.translateSelf(W / 2, H / 2);
+    m.translateSelf(BW / 2, BH / 2);
     m.rotateSelf(rotation * 180 / Math.PI);
-    m.translateSelf(-W / 2, -H / 2);
+    m.translateSelf(-BW / 2, -BH / 2);
   }
   return m;
 }
@@ -309,18 +312,18 @@ function buildBase() {
   clampOffset();
 
   const c = document.createElement("canvas");
-  c.width = W; c.height = H;
+  c.width = BW; c.height = BH;
   const g = c.getContext("2d", { alpha: false });
-  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#000"; g.fillRect(0, 0, BW, BH);
 
   const s = effScale(), dw = img.width * s, dh = img.height * s;
-  const dx = (W - dw) / 2 + offsetX, dy = (H - dh) / 2 + offsetY;
+  const dx = (BW - dw) / 2 + offsetX, dy = (BH - dh) / 2 + offsetY;
 
-  if (dw < W || dh < H) {
+  if (dw < BW || dh < BH) {
     const bs = baseScale() * 1.15;
     g.save();
     try { g.filter = "blur(48px) brightness(0.55)"; } catch (e) {}
-    g.drawImage(img, (W - img.width * bs) / 2, (H - img.height * bs) / 2, img.width * bs, img.height * bs);
+    g.drawImage(img, (BW - img.width * bs) / 2, (BH - img.height * bs) / 2, img.width * bs, img.height * bs);
     g.restore();
   }
 
@@ -370,7 +373,7 @@ function draw() {
     return;
   }
   const b = buildBase();
-  if (b) ctx.drawImage(b, 0, 0);
+  if (b) ctx.drawImage(b, -BOFF, -BOFF);
   if (markRect) {
     ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = 2;
     ctx.strokeRect(markRect.x, markRect.y, markRect.w, markRect.h);
@@ -429,8 +432,7 @@ function buildPlan(n, fps) {
       gx: (Math.sin(tt * 0.9 + p[0]) + 0.5 * Math.sin(tt * 2.3 + p[1])) * 1.6 * gz,
       gy: (Math.cos(tt * 0.8 + p[2]) + 0.5 * Math.sin(tt * 1.9 + p[3])) * 1.1 * gz,
       sx: Math.sin(tt * 0.7 + p[4]) * 2.4 * br,
-      sy: Math.cos(tt * 0.53 + p[5]) * 2.0 * br,
-      bs: 1 + Math.sin(tt * 0.9 + p[6]) * 0.0035 * br
+      sy: Math.cos(tt * 0.53 + p[5]) * 2.0 * br
     };
   }
   return out;
@@ -457,7 +459,11 @@ function buildGrain() {
 
 function eyeBox(e) {
   const w = face.d * 0.52, h = face.d * 0.36;
-  return { x: clamp(e.x, w / 2, W - w / 2), y: clamp(e.y, h / 2, H - h / 2), w, h };
+  return {
+    x: clamp(e.x, w / 2, BW - w / 2),
+    y: clamp(e.y, h / 2, BH - h / 2),
+    w, h
+  };
 }
 
 /* ---------- render ---------- */
@@ -471,26 +477,33 @@ function renderAt(t) {
   const s = plan[idx];
 
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const w = W * s.bs, h = H * s.bs;
-  ctx.drawImage(b, (W - w) / 2 + s.sx, (H - h) / 2 + s.sy, w, h);
+
+  const sx = Math.round(s.sx), sy = Math.round(s.sy);
+  ctx.drawImage(b, -BOFF + sx, -BOFF + sy);
+
+  const gx = Math.round(s.gx), gy = Math.round(s.gy);
 
   if (face) {
     [face.eyeL, face.eyeR].forEach(e => {
       const bx = eyeBox(e);
-      const sx = bx.x - bx.w / 2, sy = bx.y - bx.h / 2;
-      const nh = Math.max(1.5, bx.h * (1 - s.k * 0.88));
-      ctx.drawImage(b, sx, sy, bx.w, bx.h, sx + s.gx, bx.y - nh / 2 + s.gy, bx.w, nh);
+      const sw = Math.round(bx.w), sh = Math.round(bx.h);
+      const bx0 = Math.round(bx.x - bx.w / 2), by0 = Math.round(bx.y - bx.h / 2);
+      const nh = Math.max(2, Math.round(sh * (1 - s.k * 0.88)));
+      if (gx === 0 && gy === 0 && nh === sh) return;
+      const dxp = bx0 + gx - BOFF, dyp = by0 + gy - BOFF + Math.round((sh - nh) / 2);
+      ctx.drawImage(b, bx0, by0, sw, sh, dxp, dyp, sw, nh);
       if (s.k > 0.06) {
         ctx.fillStyle = "rgba(18,14,12," + (0.42 * s.k).toFixed(3) + ")";
-        ctx.fillRect(sx + s.gx, bx.y + s.gy - 1.5, bx.w, 3);
+        ctx.fillRect(dxp, dyp + Math.round(nh / 2) - 1, sw, 3);
       }
     });
     if (s.mk > 0.02) {
-      const mw = face.d * 0.95, mh = face.d * 0.40;
-      const mx = clamp(face.mouth.x, mw / 2, W - mw / 2);
-      const my = clamp(face.mouth.y, mh / 2, H - mh / 2);
-      const nh2 = mh * (1 - s.mk * 0.30);
-      ctx.drawImage(b, mx - mw / 2, my - mh / 2, mw, mh, mx - mw / 2, my - nh2 / 2, mw, nh2);
+      const mw = Math.round(face.d * 0.95), mh = Math.round(face.d * 0.40);
+      const mx = Math.round(clamp(face.mouth.x, mw / 2, BW - mw / 2));
+      const my = Math.round(clamp(face.mouth.y, mh / 2, BH - mh / 2));
+      const bx0 = mx - Math.round(mw / 2), by0 = my - Math.round(mh / 2);
+      const nh2 = Math.max(2, Math.round(mh * (1 - s.mk * 0.30)));
+      ctx.drawImage(b, bx0, by0, mw, mh, bx0 - BOFF, by0 - BOFF + Math.round((mh - nh2) / 2), mw, nh2);
     }
   }
 
@@ -592,9 +605,9 @@ canvas.addEventListener("pointermove", e => {
   if (marking && markRect && markRect.w > 20 && markRect.h > 10) {
     const cx = markRect.x + markRect.w / 2, cy = markRect.y + markRect.h / 2;
     face = {
-      eyeL: { x: markRect.x + markRect.w * 0.25, y: cy },
-      eyeR: { x: markRect.x + markRect.w * 0.75, y: cy },
-      mouth: { x: cx, y: cy + markRect.w * 0.95 },
+      eyeL: { x: markRect.x + markRect.w * 0.25 + BOFF, y: cy + BOFF },
+      eyeR: { x: markRect.x + markRect.w * 0.75 + BOFF, y: cy + BOFF },
+      mouth: { x: cx + BOFF, y: cy + markRect.w * 0.95 + BOFF },
       d: markRect.w * 0.5
     };
     faceRaw = null;
@@ -740,17 +753,25 @@ async function sha256Hex(bytes) {
   return "indisponível";
 }
 
-function drawThumbY(yPlane) {
+/* decodifica o 1º quadro do próprio arquivo, para conferência */
+function drawThumbRGB(bytes) {
   const tw = thumbY.width, th = thumbY.height;
   const tctx = thumbY.getContext("2d");
   const id = tctx.createImageData(tw, th);
+  const hw = W >> 1;
   for (let y = 0; y < th; y++) {
     const sy = Math.floor(y * H / th);
     for (let x = 0; x < tw; x++) {
       const sx = Math.floor(x * W / tw);
-      const v = yPlane[sy * W + sx];
+      const Y = bytes[sy * W + sx];
+      const ci = (sy >> 1) * hw + (sx >> 1);
+      const U = bytes[Y_SIZE + ci] - 128, V = bytes[Y_SIZE + UV_SIZE + ci] - 128;
+      const c = 1.164 * (Y - 16);
       const o = (y * tw + x) * 4;
-      id.data[o] = id.data[o + 1] = id.data[o + 2] = v; id.data[o + 3] = 255;
+      id.data[o] = clamp255(c + 1.596 * V);
+      id.data[o + 1] = clamp255(c - 0.392 * U - 0.813 * V);
+      id.data[o + 2] = clamp255(c + 2.017 * U);
+      id.data[o + 3] = 255;
     }
   }
   tctx.putImageData(id, 0, 0);
@@ -774,7 +795,7 @@ convertBtn.addEventListener("click", async () => {
   bar.style.display = "block"; barFill.style.width = "0%";
   setStatus("Gerando…", "");
 
-  let writable = null, savedName = null;
+  let writable = null, savedName = null, firstFrame = null;
   const parts = [];
   const y4m = useY4M.checked;
   const name = "selfie_720x1280_i420_" + n + "f" + (y4m ? ".y4m" : ".yuv");
@@ -787,9 +808,7 @@ convertBtn.addEventListener("click", async () => {
         savedName = h.name;
       } catch (e) {
         writable = null; savedName = null;
-        if (e && e.name !== "AbortError") {
-          setStatus("Seletor indisponível, gerando em memória…", "");
-        }
+        if (e && e.name !== "AbortError") setStatus("Seletor indisponível, gerando em memória…", "");
       }
     }
 
@@ -804,7 +823,11 @@ convertBtn.addEventListener("click", async () => {
 
     for (let i = 0; i < n; i++) {
       if (cancelFlag) throw new Error("Cancelado.");
-      if (animOn) renderAt(i / +fpsEl.value); else ctx.drawImage(baseCanvas, 0, 0);
+      if (animOn) renderAt(i / +fpsEl.value);
+      else {
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(baseCanvas, -BOFF, -BOFF);
+      }
       const data = ctx.getImageData(0, 0, W, H);
       const bytes = convertI420(data, {
         fullRange: rangeSel.value === "full",
@@ -813,13 +836,14 @@ convertBtn.addEventListener("click", async () => {
       });
       if (bytes.byteLength !== TOTAL) throw new Error("Quadro com tamanho inválido.");
 
+      if (i === 0) { firstFrame = bytes; drawThumbRGB(bytes); }
+
       if (y4m) {
         const tok = new TextEncoder().encode("FRAME\n");
         if (writable) await writable.write(tok); else parts.push(tok);
       }
       if (writable) await writable.write(bytes); else parts.push(bytes);
 
-      if (i === 0) drawThumbY(bytes.subarray(0, Y_SIZE));
       barFill.style.width = (((i + 1) / n) * 100).toFixed(1) + "%";
       if (i % 2 === 0) await tick();
     }
@@ -894,23 +918,23 @@ function loadFaceDetector() {
 function frameFace(box, keypoints) {
   let anchorX = box.originX + box.width / 2;
   let anchorY = box.originY + box.height / 2;
-  let targetY = H * 0.44;
+  let targetY = BH * 0.44;
   rotation = 0;
   if (keypoints && keypoints.length >= 2) {
     const re = keypoints[0], le = keypoints[1];
     anchorX = (re.x + le.x) / 2;
     anchorY = (re.y + le.y) / 2;
-    targetY = H * 0.40;
+    targetY = BH * 0.40;
     const angle = Math.atan2(le.y - re.y, le.x - re.x);
     if (Math.abs(angle) < 0.35) rotation = -angle;
   }
-  const targetFaceW = W * 0.50;
+  const targetFaceW = BW * 0.50;
   const wantedZoom = targetFaceW / (box.width * baseScale() * (rotation ? 1.06 : 1));
   zoom = clamp(wantedZoom, 0.4, 3);
   zoomInput.value = String(zoom); zoomVal.textContent = zoom.toFixed(2) + "x";
   const s = effScale(), dw = img.width * s, dh = img.height * s;
-  offsetX = W / 2 - ((W - dw) / 2 + anchorX * s);
-  offsetY = targetY - ((H - dh) / 2 + anchorY * s);
+  offsetX = BW / 2 - ((BW - dw) / 2 + anchorX * s);
+  offsetY = targetY - ((BH - dh) / 2 + anchorY * s);
 
   if (keypoints && keypoints.length >= 4) {
     const re = keypoints[0], le = keypoints[1], mo = keypoints[3];
